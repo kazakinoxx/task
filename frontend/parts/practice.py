@@ -34,7 +34,8 @@ class PracticePhase:
         clock = self.context.clock
         history = self.context.history
         ble = self.context.ble
-        ble.start_recording()  # Start BLE recording at the beginning of the practice phase
+        if ble is not None:
+            ble.start_recording()  # Start BLE recording at the beginning of the practice phase
 
         suffix = 'l' if state.get_preferred_hand() == 'left' else 'r'
         hold_key_str = get_hold_keys(state)[0]

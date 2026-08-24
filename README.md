@@ -32,26 +32,29 @@ cd ..
 This creates `versasens/.venv`. You can skip this if you only need to develop the
 experiment logic without the headset (see *Notes* below).
 
-## 3. Configure the BLE worker paths
+## 3. Configure the BLE worker (optional)
 
-`main.py` locates the 3.13 interpreter and hardware via environment variables,
-falling back to sensible defaults. Set these to match your machine:
+By default `main.py` runs the worker with the **versasens virtualenv** interpreter
+created in step 2 (`versasens/.venv`), resolved relative to the repo — so after
+`uv sync` a fresh clone works with **no configuration**. Override only if needed:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PYTHON313_HOME` | `C:/Users/ikaze/AppData/Local/Programs/Python/Python313` | Folder containing the Python 3.13 `python.exe` that runs the worker |
-| `OPUS_LIBRARY_PATH` | same as `PYTHON313_HOME` | Folder containing the libopus DLL |
+| `VERSASENS_PYTHON` | `versasens/.venv/Scripts/python.exe` | Full path to the Python 3.13 `python.exe` that runs the worker |
+| `OPUS_LIBRARY_PATH` | the interpreter's folder | Folder containing the libopus DLL (set if the worker can't find libopus) |
 | `BLE_MARKER_PORT` | `COM3` | Serial port the marker/trigger board enumerates as |
 
 Example (PowerShell):
 
 ```powershell
-$env:PYTHON313_HOME = "C:/Path/To/Python313"
+$env:VERSASENS_PYTHON = "C:/Path/To/python.exe"
 $env:BLE_MARKER_PORT = "COM4"
 ```
 
-The versasens project root itself is resolved relative to the repo (`./versasens`),
-so it needs no configuration.
+If the worker environment isn't set up (step 2 skipped) or the interpreter can't
+be found, the experiment **warns and runs without a device** instead of crashing.
+The versasens project root is resolved relative to the repo (`./versasens`), so it
+needs no configuration.
 
 ## 4. Run the experiment
 

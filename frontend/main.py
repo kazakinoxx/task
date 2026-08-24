@@ -64,15 +64,16 @@ SETTINGS_PATH = REPO_ROOT / 'src2' / 'settings.json'
 # The BLE worker (`src.connect`) is the versasens stack, which targets Python
 # 3.13, while the experiment runs on 3.10 -- so it is launched under a separate
 # interpreter. `project_root` is the versasens folder, resolved relative to this
-# repo so it isn't tied to one machine's layout. The 3.13 interpreter location
-# IS machine-specific, so it's read from the PYTHON313_HOME env var (set it to
-# your Python 3.13 install dir); the fallback keeps the previous default working.
+# repo. By default the worker runs under the versasens virtualenv interpreter
+# (created by `uv sync` -- see README), also resolved relative to the repo so a
+# fresh clone works with no per-machine paths. Override with the VERSASENS_PYTHON
+# env var (full path to a python.exe) if your setup differs.
 VERSASENS_ROOT = REPO_ROOT / 'versasens'
-PYTHON313_HOME = Path(
-    os.environ.get('PYTHON313_HOME', r'C:/Users/ikaze/AppData/Local/Programs/Python/Python313')
+VERSASENS_PYTHON = os.environ.get(
+    'VERSASENS_PYTHON', str(VERSASENS_ROOT / '.venv' / 'Scripts' / 'python.exe')
 )
-# The versasens audio codec needs libopus; it ships alongside the 3.13 install.
-OPUS_LIBRARY_PATH = os.environ.get('OPUS_LIBRARY_PATH', str(PYTHON313_HOME))
+# The versasens audio codec needs libopus; defaults to the interpreter's folder.
+OPUS_LIBRARY_PATH = os.environ.get('OPUS_LIBRARY_PATH', str(Path(VERSASENS_PYTHON).parent))
 # Serial port the marker/trigger board enumerates as (override via BLE_MARKER_PORT).
 MARKER_PORT = os.environ.get('BLE_MARKER_PORT', 'COM3')
 
@@ -121,22 +122,37 @@ def main() -> None:
     keyboard_monitor = build_keyboard_monitor(win, clock)
 
     ble = BLEController.BLEController(
-        python313_path=str(PYTHON313_HOME / 'python.exe'),
+        python313_path=VERSASENS_PYTHON,
         project_root=str(VERSASENS_ROOT),
         opus_lib_path=OPUS_LIBRARY_PATH,
     )
-    ble.start()  #runs throughout the whole experiment, so we start it here and pass it to the phase runners
-    # Open the marker port for sending triggers. Non-fatal: if the port isn't
-    # present (no device / wrong COM port), warn and continue -- the experiment
-    # can still run (markers become no-ops, see BLEController.send_start/stop).
+    # Start the BLE worker subprocess (runs throughout the whole experiment).
+    # Non-fatal: if the versasens Python env isn't set up (e.g. a fresh clone
+    # that hasn't run `uv sync`, so the interpreter is missing), warn and run
+    # WITHOUT a device rather than crashing at startup. ble=None makes every
+    # phase take its no-device path.
     try:
-        ble.open_marker_port(MARKER_PORT)
-    except RuntimeError as e:
-        logging.warning("Marker port unavailable, continuing without triggers: %s", e)
-    # Tag the recording with the participant id. This also enables the raw->CSV
-    # export on disconnect (the worker skips the import when no subject is set),
-    # so EEG is written both as raw binary and per-sensor CSVs under output/eeg/.
-    ble.set_subject(args.participant)
+        ble.start()
+    except Exception as e:
+        logging.warning(
+            "Could not start BLE worker (%s). Running WITHOUT a device. "
+            "Set up the versasens env (uv sync) or point VERSASENS_PYTHON at a valid python.exe.",
+            e,
+        )
+        ble = None
+
+    if ble is not None:
+        # Open the marker port for sending triggers. Non-fatal: if the port isn't
+        # present (no device / wrong COM port), warn and continue -- the experiment
+        # can still run (markers become no-ops, see BLEController.send_start/stop).
+        try:
+            ble.open_marker_port(MARKER_PORT)
+        except RuntimeError as e:
+            logging.warning("Marker port unavailable, continuing without triggers: %s", e)
+        # Tag the recording with the participant id. This also enables the raw->CSV
+        # export on disconnect (the worker skips the import when no subject is set),
+        # so EEG is written both as raw binary and per-sensor CSVs under output/eeg/.
+        ble.set_subject(args.participant)
 
     try:
         runners = make_phase_runners(
@@ -157,7 +173,8 @@ def main() -> None:
         # lose the EEG data. Guarded so a BLE cleanup failure can't prevent the
         # task-data finalize / window close below.
         try:
-            ble.close()
+            if ble is not None:
+                ble.close()
         except Exception:
             logging.exception("Error shutting down BLE worker")
         data_writer.finalize()
